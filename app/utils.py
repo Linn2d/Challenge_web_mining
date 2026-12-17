@@ -226,81 +226,49 @@ def query_mistral(prompt, retries=5, delay=4):
     }
     data = {
         "model": "mistral-small-2603",
-        "messages": [
-            {
-                "role": "user",
-                "content": prompt
-            }
-        ],
-        "temperature": 0.2
+        "messages": [{"role": "user", "content": prompt}],
+        "temperature": 0.2,
+        "response_format": {"type": "json_object"},
     }
     for attempt in range(1, retries + 1):
         try:
-            response = requests.post(
-                API_URL,
-                headers=headers,
-                json=data,
-                timeout=60
-            )
-            # Succès
-            if response.status_code == 200:
-                try:
-                    content = response.json()["choices"][0]["message"]["content"]
-                    return json.loads(content)
+            response = requests.post(API_URL, headers=headers, json=data, timeout=60)
 
+            if response.status_code == 200:
+                content = ""
+                try:
+                    content = response.json()["choices"][0]["message"]["content"] or ""
+                    content = content.strip()
+                    start, end = content.find("{"), content.rfind("}")
+                    if start != -1 and end != -1:
+                        content = content[start:end + 1]
+                    return json.loads(content)
                 except (json.JSONDecodeError, KeyError, IndexError) as e:
-                    logging.error(
-                        "Réponse Mistral invalide : %s", e
+                    logging.warning(
+                        "Tentative %s/%s : réponse Mistral invalide (%s). Contenu reçu : %r",
+                        attempt, retries, e, content[:300]
                     )
-                    return None
-            # Limite de débit atteinte
+                    time.sleep(delay)
+                    continue
+
             if response.status_code == 429:
                 retry_after = response.headers.get("Retry-After")
                 try:
-                    wait_time = (
-                        float(retry_after)
-                        if retry_after is not None
-                        else delay * (2 ** (attempt - 1))
-                    )
+                    wait_time = float(retry_after) if retry_after else delay * (2 ** (attempt - 1))
                 except ValueError:
                     wait_time = delay * (2 ** (attempt - 1))
-                if attempt < retries:
-                    logging.warning(
-                        "Mistral : limite 429 atteinte. "
-                        "Tentative %s/%s dans %.1f secondes.",
-                        attempt, retries, wait_time
-                    )
-                    time.sleep(wait_time)
-                    continue
-                logging.error(
-                    "Mistral : limite 429 toujours atteinte après %s tentatives. "
-                    "Réponse : %s",
-                    retries, response.text
-                )
-                return None
+                logging.warning("Mistral 429 : tentative %s/%s dans %.1f s.", attempt, retries, wait_time)
+                time.sleep(wait_time)
+                continue
 
-            # Autres erreurs HTTP
-            logging.error(
-                "Erreur API Mistral (status %s) : %s",
-                response.status_code,
-                response.text
-            )
-
-            # Inutile de réessayer pour la plupart des erreurs 4xx
+            logging.error("Erreur API Mistral (status %s) : %s", response.status_code, response.text)
             if 400 <= response.status_code < 500:
                 return None
-
-            if attempt < retries:
-                time.sleep(delay * (2 ** (attempt - 1)))
+            time.sleep(delay * (2 ** (attempt - 1)))
 
         except requests.RequestException as e:
-            logging.warning(
-                "Tentative %s/%s : erreur réseau Mistral : %s",
-                attempt, retries, e
-            )
-
-            if attempt < retries:
-                time.sleep(delay * (2 ** (attempt - 1)))
+            logging.warning("Tentative %s/%s : erreur réseau Mistral : %s", attempt, retries, e)
+            time.sleep(delay * (2 ** (attempt - 1)))
 
     logging.error("Échec de l'appel à Mistral après %s tentatives.", retries)
     return None
@@ -878,4 +846,4 @@ def load_cv_image(uploaded_file):
     """Retourne une image PIL, que le fichier envoyé soit une image ou un PDF."""
     if uploaded_file.name.lower().endswith(".pdf"):
         return pdf_to_image(uploaded_file.getvalue())
-    return PIL.Image.open(uploaded_file).convert("RGB")
+    return PIL.Image.open(uploaded_file).convert("RGB")
