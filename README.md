@@ -7,9 +7,8 @@ Nous avons créé une **application de matching entre offres d'emploi et CV**, e
 
 # 🌍 Application en ligne
 
-L'application est déployée sur Streamlit Community Cloud, sans rien installer :
-
-👉 **[challengewebmining.streamlit.app](https://challengewebmining-mb2mdtk2mkvkryjzmkc5wz.streamlit.app/)**
+L'application est déployée sur Streamlit Community Cloud : 
+[App Challenge Web Mining](https://challenge-webmining.streamlit.app/)
 
 En ligne, les données (CV, lettres de motivation, offres) sont stockées dans une base **PostgreSQL hébergée sur [Neon](https://neon.tech)**. Les clés API (`MISTRAL_API_KEY`, `GEMINI_API_KEY`, `HF_TOKEN`) et l'adresse de la base (`DATABASE_URL`) sont définies dans les *Secrets* de l'application Streamlit.
 
@@ -18,7 +17,7 @@ En ligne, les données (CV, lettres de motivation, offres) sont stockées dans u
 
 # 🚀 Installation et utilisation de l'application en local
 
-Bienvenue ! Voici comment installer et utiliser cette application facilement sur votre machine. En local, Docker lance sa propre base PostgreSQL : Neon n'est pas nécessaire.
+Voici comment installer et utiliser cette application facilement sur votre machine. En local, Docker lance sa propre base PostgreSQL : Neon n'est pas nécessaire.
 
 ---
 
