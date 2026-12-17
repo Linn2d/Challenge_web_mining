@@ -13,8 +13,10 @@ from utils import (
     generate_offers_embeddings,
     restore_annonces,
     generate_candidate_embeddings,
+    cached_candidate_embeddings,
     get_candidatures,
     load_cv_image
+    
 )
 import time
 from st_aggrid import AgGrid, GridOptionsBuilder
@@ -372,14 +374,14 @@ with tabs[2]:
                 </div>
             """, unsafe_allow_html=True)
         
-        if st.button("🔄 Générer l'Embedding de l'Offre Sélectionnée", key="gen_offer_embed"):
-            # Filtrer selon l'intitulé sélectionné
-            offer_data = df_offres[df_offres['intitule_poste'] == selected_offer]
-            # generate_offers_embeddings retourne un dictionnaire {id: embedding}
-            offer_embedding_dict = generate_offers_embeddings(offer_data, text_column="description")
-            # Extraction de l'embedding (ici, on suppose qu'il n'y a qu'une seule offre dans offer_data)
-            offer_embedding = list(offer_embedding_dict.values())[0]
-            st.success(f"✅ Embedding généré pour l'offre {selected_offer} !")
+        # if st.button("🔄 Générer l'Embedding de l'Offre Sélectionnée", key="gen_offer_embed"):
+        #     # Filtrer selon l'intitulé sélectionné
+        #     offer_data = df_offres[df_offres['intitule_poste'] == selected_offer]
+        #     # generate_offers_embeddings retourne un dictionnaire {id: embedding}
+        #     offer_embedding_dict = generate_offers_embeddings(offer_data, text_column="description")
+        #     # Extraction de l'embedding (ici, on suppose qu'il n'y a qu'une seule offre dans offer_data)
+        #     offer_embedding = list(offer_embedding_dict.values())[0]
+        #     st.success(f"✅ Embedding généré pour l'offre {selected_offer} !")
 
     with col2:
         st.subheader("🏅 Découvrez le Candidat Idéal en Un Clic !")
@@ -390,7 +392,7 @@ with tabs[2]:
             candidatures_df = get_candidatures()  # jointure sur cv."ID_CV" et lm.cv_id
             
              # 2. Générer les embeddings pour chaque candidature (retourne une matrice numpy)
-            candidate_embeddings = generate_candidate_embeddings(candidatures_df)
+            candidate_embeddings = cached_candidate_embeddings(candidatures_df)
             
             # 3. Générer l'embedding pour l'offre sélectionnée
             offer_data = df_offres[df_offres['intitule_poste'] == selected_offer]
@@ -412,4 +414,4 @@ with tabs[2]:
             for key, value in best_candidate.items():
                 st.markdown(f"**{key}** : {value}")
 
-            st.markdown(f"**Score de similarité :** {best_score:.3f}")
+            st.markdown(f"**Score de similarité :** {best_score:.3f}")

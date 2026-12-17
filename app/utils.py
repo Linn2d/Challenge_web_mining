@@ -474,6 +474,16 @@ stop_words.update(custom_stopwords)
 # Initialiser le stemmer français
 stemmer = SnowballStemmer("french")
 
+def clean_text(text):
+    """Même nettoyage que preprocess_text()[0], sans stemming ni lemmatisation (bien plus rapide)."""
+    text = text.lower().replace("\n", " ")
+    text = text.replace("ci/cd", "ci_cd").replace("power-bi", "power_bi").replace("big.data", "big_data")
+    text = re.sub(r"[^\w\s_]", " ", text)
+    text = text.replace("ci_cd", "ci/cd").replace("power_bi", "power-bi").replace("big_data", "big-data")
+    text = re.sub(r"gestion de projets?", "gestion-de-projet", text)
+    text = re.sub(r"_", " ", text)
+    text = re.sub(r'\b\d+\b', '', text)
+    return ' '.join(w for w in text.split() if w not in stop_words)
 
 def preprocess_text(text):
     """
@@ -684,7 +694,7 @@ def generate_offers_embeddings(offers_df, text_column="description", save_path=B
         if not raw_text.strip():  # Vérifier si le texte est vide
             continue
         
-        cleaned_text = preprocess_text(raw_text)[0]  # Nettoyage du texte
+        cleaned_text = clean_text(raw_text)  # Nettoyage du texte
         
         # Tokenisation
         inputs = tokenizer(cleaned_text, return_tensors="pt", truncation=True, padding=True, max_length=512)
@@ -805,7 +815,7 @@ def generate_candidate_embeddings(cv_df, text_columns=["Competences", "Experienc
         candidate_texts.append(combined_text)
     
     # Appliquer le prétraitement sur chaque texte (on conserve le texte nettoyé, qui est le premier élément du tuple)
-    preprocessed_texts = [preprocess_text(text)[0] for text in candidate_texts]
+    preprocessed_texts = [clean_text(text) for text in candidate_texts]
     
     tokenizer, model = load_flaubert()
     embeddings = []
@@ -867,3 +877,8 @@ def load_cv_image(uploaded_file):
     if uploaded_file.name.lower().endswith(".pdf"):
         return pdf_to_image(uploaded_file.getvalue())
     return PIL.Image.open(uploaded_file).convert("RGB")
+
+@st.cache_data(show_spinner="Calcul des embeddings des candidats…")
+def cached_candidate_embeddings(cv_df):
+    """Recalculé seulement si la liste des candidats change (ex. nouveau CV ajouté)."""
+    return generate_candidate_embeddings(cv_df)
