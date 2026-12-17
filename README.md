@@ -5,9 +5,20 @@ Dans le cadre du Master 2 SISE de l'Université Lumière Lyon 2, nous avons dû 
 Nous avons créé une **application de matching entre offres d'emploi et CV**, en utilisant des méthodes de NLP et des LLM. Les offres d'emploi ont été collectées par scraping. L'utilisateur peut aussi **ajouter son propre CV et sa lettre de motivation** pour les comparer aux offres.
 
 
-# 🚀 Installation et utilisation de l'application
+# 🌍 Application en ligne
 
-Bienvenue ! Voici comment installer et utiliser cette application facilement.
+L'application est déployée sur Streamlit Community Cloud, sans rien installer :
+
+👉 **[challengewebmining.streamlit.app](https://challengewebmining-mb2mdtk2mkvkryjzmkc5wz.streamlit.app/)**
+
+En ligne, les données (CV, lettres de motivation, offres) sont stockées dans une base **PostgreSQL hébergée sur [Neon](https://neon.tech)**. Les clés API (`MISTRAL_API_KEY`, `GEMINI_API_KEY`, `HF_TOKEN`) et l'adresse de la base (`DATABASE_URL`) sont définies dans les *Secrets* de l'application Streamlit.
+
+> ⏳ Si l'application n'a pas été utilisée depuis un moment, Streamlit la met en veille : le premier chargement peut prendre une minute. Le premier matching est aussi plus long, le temps de charger le modèle FlauBERT.
+
+
+# 🚀 Installation et utilisation de l'application en local
+
+Bienvenue ! Voici comment installer et utiliser cette application facilement sur votre machine. En local, Docker lance sa propre base PostgreSQL : Neon n'est pas nécessaire.
 
 ---
 
