@@ -1,26 +1,25 @@
+# PyTorch en version CPU uniquement (~200 Mo au lieu de ~3 Go de paquets NVIDIA/CUDA)
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch
+
 streamlit
+streamlit-aggrid
 pandas
-numpy==2.2.6
+numpy
 requests
 psycopg2-binary
 pdfplumber
+pypdfium2
+pillow
 spacy==3.8.7
+fr_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl
 nltk
 bs4
 scikit-learn
 joblib
 wordcloud
-streamlit-aggrid
 transformers
-bertopic
-pyarrow
+sacremoses
 matplotlib
 plotly
-sacremoses
 google-genai
-thinc==8.3.11
-cymem==2.0.11
-murmurhash==1.0.12
-preshed==3.0.9
-torchvision
-fr_core_news_sm @ https://github.com/explosion/spacy-models/releases/download/fr_core_news_sm-3.8.0/fr_core_news_sm-3.8.0-py3-none-any.whl

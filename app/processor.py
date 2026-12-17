@@ -7,15 +7,21 @@ from google import genai
 import os
 import logging
 import pandas as pd
-from utils import get_db_connection, fix_json_value  # Assurez-vous que fix_json_value est bien importé
+from utils import get_db_connection, fix_json_value, get_secret
 
 
-# Configure l'API Gemini
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+_client = None
 
-if not GEMINI_API_KEY:
-    raise ValueError("La variable GEMINI_API_KEY n'est pas définie.")
-client = genai.Client(api_key=GEMINI_API_KEY)
+
+def get_gemini_client():
+    """Crée le client Gemini au premier usage : l'app démarre même sans la clé."""
+    global _client
+    if _client is None:
+        api_key = get_secret("GEMINI_API_KEY")
+        if not api_key:
+            raise ValueError("La clé GEMINI_API_KEY n'est pas définie (secrets Streamlit ou .env).")
+        _client = genai.Client(api_key=api_key)
+    return _client
 
 def get_text_or_empty(element, tag):
     """
@@ -155,7 +161,7 @@ Ne prends pas les publications.
 </CV>
 """
     # Appel à l'API Gemini avec le prompt et l'image (objet PIL)
-    response = client.models.generate_content(
+    response = get_gemini_client().models.generate_content(
         model="gemini-3.5-flash-lite",
         contents=[prompt, img],
     )

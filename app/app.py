@@ -53,24 +53,31 @@ def table_exists(table_name):
     conn.close()
     return exists
 
-# Vérification automatique des tables et import des données si nécessaire
-if not table_exists("cv"):
-    # st.info("La table 'cv' n'existe pas. Importation des CSV...")
-    import_csv_to_cv()
-else:
-    print("La table 'cv' existe déjà.")
+# Vérification des tables et import des données si nécessaire.
+# st.cache_resource : exécuté UNE seule fois par serveur, pas à chaque clic.
+@st.cache_resource(show_spinner="Initialisation de la base de données…")
+def init_database():
+    if get_db_connection() is None:
+        return False
+    if not table_exists("cv"):
+        import_csv_to_cv()
+    if not table_exists("lm"):
+        process_folder()  # appelle l'API Mistral (15 lettres) : uniquement au tout premier lancement
+    if not table_exists("annonces"):
+        restore_annonces()
+    return True
 
-if not table_exists("lm"):
-    # st.info("La table 'lm' n'existe pas. Importation des PDF...")
-    process_folder()
-else:
-    print("La table 'lm' existe déjà.")
 
-if not table_exists("annonces"):
-    # st.info("La table 'annonces' n'existe pas. Importation des PDF...")
-    restore_annonces()
-else:
-   print("La table 'annonces' existe déjà.")
+if not init_database():
+    init_database.clear()
+    st.error("Impossible de se connecter à la base de données. "
+             "Sur Streamlit Cloud, ajoutez DATABASE_URL dans les Secrets de l'application.")
+    st.stop()
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def load_offres():
+    return get_offres_from_db()
    
 
 # Style CSS personnalisé
@@ -153,7 +160,7 @@ with tabs[0]:
     st.write("Consultez et recherchez des offres d'emploi provenant de France Travail.")
     
     # Récupérer et afficher les offres d'emploi
-    df_offres = get_offres_from_db()
+    df_offres = load_offres().copy()
     
     # Filtrage par expérience et intitulé de poste
     col1, col2 = st.columns(2)
@@ -405,4 +412,4 @@ with tabs[2]:
             for key, value in best_candidate.items():
                 st.markdown(f"**{key}** : {value}")
 
-            st.markdown(f"**Score de similarité :** {best_score:.3f}")
+            st.markdown(f"**Score de similarité :** {best_score:.3f}")

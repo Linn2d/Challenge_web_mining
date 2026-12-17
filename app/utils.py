@@ -32,10 +32,29 @@ import time
 import PIL.Image
 import pypdfium2 as pdfium
 
+from pathlib import Path
+
 # Configuration du logging
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 
-MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
+# 📌 Chemins : fonctionnent sous Docker (/app) ET sur Streamlit Cloud (/mount/src/...)
+BASE_DIR = Path(__file__).resolve().parent   # dossier app/
+DATA_DIR = BASE_DIR / "data"
+
+
+def get_secret(name, default=None):
+    """Lit une clé dans les variables d'environnement (Docker / .env)
+    puis dans st.secrets (Streamlit Cloud)."""
+    value = os.getenv(name)
+    if value:
+        return value
+    try:
+        return st.secrets.get(name, default)
+    except Exception:
+        return default
+
+
+MISTRAL_API_KEY = get_secret("MISTRAL_API_KEY")
 API_URL = "https://api.mistral.ai/v1/chat/completions"
 
 #####################################
@@ -57,12 +76,20 @@ def fix_json_value(val):
 
 #📌 Connection a la bdd
 def get_db_connection():
+    """
+    - Streamlit Cloud : utilise le secret DATABASE_URL
+      (ex. postgresql://user:mdp@hote/webmining?sslmode=require, fourni par Neon/Supabase)
+    - Docker : à défaut, se connecte au conteneur PostgreSQL local.
+    """
     try:
+        database_url = get_secret("DATABASE_URL")
+        if database_url:
+            return psycopg2.connect(database_url)
         conn = psycopg2.connect(
             dbname="webmining",
             user="postgres",
             password="postgres",
-            host="my_postgres_container",
+            host=get_secret("DB_HOST", "my_postgres_container"),
             port="5432",
         )
         return conn
@@ -76,7 +103,7 @@ def get_db_connection():
 
 #📌 Fonction pour importer dans la bdd les csv contenant les informations des CSV
 def import_csv_to_cv():
-    csv_folder = "/app/data/csv"
+    csv_folder = DATA_DIR / "csv"
     # csv_folder = os.path.join(os.path.dirname(__file__), "..", "data", "csv") # chemin du dossier contenant les fichiers CSV
     csv_files = [
         os.path.join(csv_folder, f)
@@ -130,6 +157,7 @@ def import_csv_to_cv():
         %s::jsonb, 
         %s
     )
+    ON CONFLICT ("ID_CV") DO NOTHING
     """
     
     # Boucle sur chaque CSV
@@ -378,7 +406,7 @@ def process_and_store_lm(pdf_path, cv_id):
 def process_folder():
     # Construction du chemin absolu vers le dossier "data/lm"
     # folder_path = os.path.join(os.path.dirname(__file__), "..", "data", "lm")
-    folder_path = "/app/data/lm"
+    folder_path = DATA_DIR / "lm"
     cv_ids = [
         "ID789012",
         "ID459769",
@@ -403,7 +431,7 @@ def process_folder():
 
     pdf_files = [
         os.path.join(folder_path, f)
-        for f in os.listdir(folder_path)
+        for f in sorted(os.listdir(folder_path))
         if f.lower().endswith(".pdf")
     ]
     
@@ -439,15 +467,25 @@ def get_offres_from_db():
 
 # 📌 Nettoyage et prétraitement des descriptions
 
-nltk.download('stopwords')
-nltk.download('punkt')
+@st.cache_resource(show_spinner=False)
+def _download_nltk():
+    for pkg in ("stopwords", "punkt", "punkt_tab"):
+        nltk.download(pkg, quiet=True)
 
-# Charger le modèle de langue française de spaCy
-nlp = spacy.load("fr_core_news_sm")
+
+@st.cache_resource(show_spinner="Chargement du modèle spaCy…")
+def _load_spacy():
+    return spacy.load("fr_core_news_sm")
+
+
+_download_nltk()
+
+# Charger le modèle de langue française de spaCy (une seule fois par serveur)
+nlp = _load_spacy()
 
 # Charger la liste des stopwords français de NLTK et du fichier CSV
 stop_words = set(stopwords.words('french'))
-stop_Bastin = pd.read_csv("/app/data/french_stopwords.csv", sep=";")
+stop_Bastin = pd.read_csv(DATA_DIR / "french_stopwords.csv", sep=";")
 stop_words.update(set(stop_Bastin["token"]))
 
 # Ajouter les stopwords personnalisés
@@ -574,7 +612,6 @@ def plot_experience_distribution(df):
 # 📌 Clustering des offres avec TF-IDF et KMeans
 def cluster_offers(df, n_clusters=5):
     # Téléchargement des stopwords en français
-    nltk.download('stopwords')
     french_stopwords = stopwords.words('french')
 
     # Initialisation du vectoriseur TF-IDF
@@ -624,12 +661,20 @@ def plot_tsne(X, labels, title="t-SNE Visualisation des Clusters"):
     return fig
 
 # Chargement du modèle FlauBERT
-HF_TOKEN = os.getenv("HF_TOKEN")
+HF_TOKEN = get_secret("HF_TOKEN")
 
-tokenizer = AutoTokenizer.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
-model = AutoModel.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
 
-def generate_offers_embeddings(offers_df, text_column="description", save_path="embeddings_offres.joblib"):
+@st.cache_resource(show_spinner="Chargement du modèle FlauBERT (première fois seulement)…")
+def load_flaubert():
+    """Chargé à la demande (au premier matching) et gardé en mémoire :
+    l'application démarre beaucoup plus vite."""
+    torch.set_num_threads(max(1, os.cpu_count() or 1))
+    tok = AutoTokenizer.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
+    mdl = AutoModel.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
+    mdl.eval()
+    return tok, mdl
+
+def generate_offers_embeddings(offers_df, text_column="description", save_path=BASE_DIR / "embeddings_offres.joblib"):
     """
     Génère les embeddings des offres d'emploi et les sauvegarde.
 
@@ -641,8 +686,7 @@ def generate_offers_embeddings(offers_df, text_column="description", save_path="
     Returns:
         dict: Dictionnaire des embeddings avec la référence de l'offre.
     """
-    from utils import preprocess_text  # Import du prétraitement
-
+    tokenizer, model = load_flaubert()
     embeddings_dict = {}
 
     for index, row in offers_df.iterrows():
@@ -678,7 +722,7 @@ def make_table():
 
     cur = conn.cursor()
 
-    with open("/app/data/sql/db_webmining.sql", "r") as f:
+    with open(DATA_DIR / "sql" / "db_webmining.sql", "r") as f:
         create_tables_sql = f.read()
 
     cur.execute(create_tables_sql)
@@ -702,6 +746,7 @@ def to_db(annonce: dict):
     cur.execute("""
         INSERT INTO annonces (intitule_poste, description, experience, divers, reference)
         VALUES (%s, %s, %s, %s, %s)
+        ON CONFLICT (reference) DO UPDATE SET intitule_poste = EXCLUDED.intitule_poste
         RETURNING reference;
     """, (annonce["intitule_poste"], annonce["description"], annonce["experience"], annonce["divers"], annonce["reference"]))
     
@@ -712,7 +757,8 @@ def to_db(annonce: dict):
     for competence in annonce["competences"]:
         cur.execute("""
         INSERT INTO annonce_competences (annonce_reference, competence_id)
-        SELECT %s, id FROM competences WHERE nom = %s;
+        SELECT %s, id FROM competences WHERE nom = %s
+        ON CONFLICT DO NOTHING;
         """, (annonce_id, competence))
 
 
@@ -727,14 +773,14 @@ def restore_annonces():
     import json
 
     annonces = []
-    files = os.listdir("/app/data/annonces")
+    files = sorted(os.listdir(DATA_DIR / "annonces"))
     from itertools import chain
 
 
 
     for file in files:
         annonce = {}
-        with open("/app/data/annonces/"+file, "r") as f:
+        with open(DATA_DIR / "annonces" / file, "r") as f:
             doc = json.load(f)
 
         annonce["reference"] = doc["reference"]
@@ -773,6 +819,7 @@ def generate_candidate_embeddings(cv_df, text_columns=["Competences", "Experienc
     # Appliquer le prétraitement sur chaque texte (on conserve le texte nettoyé, qui est le premier élément du tuple)
     preprocessed_texts = [preprocess_text(text)[0] for text in candidate_texts]
     
+    tokenizer, model = load_flaubert()
     embeddings = []
     for text in preprocessed_texts:
         inputs = tokenizer(text, return_tensors="pt", truncation=True, padding=True, max_length=512)
@@ -831,4 +878,4 @@ def load_cv_image(uploaded_file):
     """Retourne une image PIL, que le fichier envoyé soit une image ou un PDF."""
     if uploaded_file.name.lower().endswith(".pdf"):
         return pdf_to_image(uploaded_file.getvalue())
-    return PIL.Image.open(uploaded_file).convert("RGB")
+    return PIL.Image.open(uploaded_file).convert("RGB")
