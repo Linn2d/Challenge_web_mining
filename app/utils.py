@@ -632,13 +632,33 @@ def plot_tsne(X, labels, title="t-SNE Visualisation des Clusters"):
 HF_TOKEN = get_secret("HF_TOKEN")
 
 
-@st.cache_resource(show_spinner="Chargement du modèle FlauBERT (première fois seulement)…")
+@st.cache_resource(show_spinner="Chargement du modèle FlauBERT")
 def load_flaubert():
-    """Chargé à la demande (au premier matching) et gardé en mémoire :
-    l'application démarre beaucoup plus vite."""
+    """Chargé à la demande (au premier matching) et gardé en mémoire."""
+    from transformers import AutoConfig
+    from huggingface_hub import hf_hub_download
+
+    name = "flaubert/flaubert_base_uncased"
     torch.set_num_threads(max(1, os.cpu_count() or 1))
-    tok = AutoTokenizer.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
-    mdl = AutoModel.from_pretrained("flaubert/flaubert_base_uncased", token=HF_TOKEN or None)
+    tok = AutoTokenizer.from_pretrained(name, token=HF_TOKEN or None)
+
+    try:
+        # Méthode normale (marche si le dépôt fournit des poids .safetensors)
+        mdl = AutoModel.from_pretrained(name, token=HF_TOKEN or None)
+    except Exception as e:
+        # Ancien format .bin : refusé par PyTorch >= 2.6 avec weights_only=True.
+        # Le fichier vient du dépôt officiel FlauBERT, on le charge donc nous-mêmes.
+        logging.warning("Chargement standard de FlauBERT impossible (%s), chargement manuel.", e)
+        config = AutoConfig.from_pretrained(name, token=HF_TOKEN or None)
+        mdl = AutoModel.from_config(config)
+        path = hf_hub_download(name, "pytorch_model.bin", token=HF_TOKEN or None)
+        state_dict = torch.load(path, map_location="cpu", weights_only=False)
+        # Les clés peuvent être préfixées par 'transformer.' : on l'enlève
+        state_dict = {k.removeprefix("transformer."): v for k, v in state_dict.items()}
+        result = mdl.load_state_dict(state_dict, strict=False)
+        logging.info("FlauBERT chargé (clés manquantes : %d, inattendues : %d)",
+                     len(result.missing_keys), len(result.unexpected_keys))
+
     mdl.eval()
     return tok, mdl
 
